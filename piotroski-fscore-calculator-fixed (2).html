@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Piotroski F-Score Calculator — Robust API Autofill (Finnhub & FMP)</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --fg: #e8eef4;
+    --muted:#9fb3c8;
+    --card:#0f1620;
+    --accent:#f59e0b;
+    --ring:#f59e0b;
+    --good:#16a34a;
+    --bad:#dc2626;
+    --warn:#f59e0b;
+    --link:#60a5fa;
+  }
+  .light {
+    --bg: #f6f8fb;
+    --fg: #0b1220;
+    --muted:#4b5563;
+    --card:#ffffff;
+    --accent:#0a47a3;
+    --ring:#0a47a3;
+    --good:#15803d;
+    --bad:#b91c1c;
+    --warn:#b45309;
+    --link:#1d4ed8;
+  }
+  * { box-sizing: border-box; }
+  html, body { height:100%; }
+  body {
+    margin:0;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, "Apple Color Emoji","Segoe UI Emoji";
+    background: radial-gradient(1200px 600px at 30% -10%, rgba(245,158,11,.12), transparent 60%),
+                radial-gradient(1000px 600px at 120% 10%, rgba(10,71,163,.12), transparent 60%),
+                var(--bg);
+    color: var(--fg);
+    line-height: 1.4;
+  }
+  header {
+    max-width:1200px; margin:24px auto 8px; padding:0 16px;
+    display:flex; gap:12px; align-items:center; justify-content:space-between;
+  }
+  .title { font-weight: 800; letter-spacing:.2px; }
+  .muted { color: var(--muted); }
+  .container { max-width:1200px; margin: 0 auto; padding: 8px 16px 60px; }
+  .grid { display:grid; gap:16px; }
+  @media(min-width:1000px){ .grid-cols-2 { grid-template-columns: 1fr 1fr; } }
+  .card {
+    background: var(--card);
+    border: 1px solid rgba(148,163,184,.18);
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: 0 6px 20px rgba(0,0,0,.18);
+  }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap: wrap; }
+  label { font-weight: 600; }
+  .input, select, textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 999px;
+    outline: none;
+    border: 2px solid var(--ring);
+    background: transparent;
+    color: var(--fg);
+  }
+  textarea { border-radius: 12px; min-height: 88px; }
+  .btn {
+    padding: 10px 14px;
+    border-radius: 999px;
+    border: 2px solid var(--ring);
+    background: transparent;
+    color: var(--fg);
+    cursor: pointer;
+    font-weight: 700;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .small { font-size: 12px; }
+  .kpi { display:grid; grid-template-columns: 1fr auto; gap: 8px; padding: 10px 12px; border-radius: 12px; border:1px dashed rgba(148,163,184,.35); }
+  .kpi.good { border-color: rgba(22,163,74,.5); background: rgba(22,163,74,.08); }
+  .kpi.bad { border-color: rgba(220,38,38,.5); background: rgba(220,38,38,.08); }
+  .kpi.na { border-color: rgba(245,158,11,.55); background: rgba(245,158,11,.08); }
+  .kpi .score { font-weight: 800; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono","Courier New", monospace; }
+  .list { margin: 0; padding-left: 18px; }
+  .footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+  .tag { border:1px solid rgba(148,163,184,.35); padding:4px 10px; border-radius:999px; font-size:12px; }
+  .right { text-align: right; }
+  .status-grid { display:grid; grid-template-columns: 1.2fr .8fr .8fr; gap: 8px; }
+  .pill { padding:2px 10px; border-radius:999px; border:1px solid rgba(148,163,184,.35); font-size:12px; display:inline-block; }
+  .pill.ok { color: var(--good); border-color: rgba(22,163,74,.55); }
+  .pill.warn { color: var(--warn); border-color: rgba(245,158,11,.55); }
+  .pill.bad { color: var(--bad); border-color: rgba(220,38,38,.55); }
+  .help {
+    position: relative; display:inline-block; margin-left: 8px; font-size: 12px; cursor: pointer; color: var(--link); text-decoration: underline;
+  }
+  .popover {
+    position: absolute; top: 20px; left: 0; z-index: 10; min-width: 280px; max-width: 380px;
+    background: var(--card); border: 1px solid rgba(148,163,184,.3); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding: 12px; display: none;
+  }
+  .help:hover .popover { display: block; }
+  .alert { border:1px solid; padding:10px 12px; border-radius:12px; margin: 8px 0; }
+  .alert.warn { border-color: rgba(245,158,11,.55); color: var(--warn); background: rgba(245,158,11,.08); }
+  .alert.bad { border-color: rgba(220,38,38,.55); color: var(--bad); background: rgba(220,38,38,.08); }
+  .alerts { max-width:1200px; margin:0 auto; padding:0 16px; }
+</style>
+</head>
+<body class="" data-theme="dark">
+  <header>
+    <div>
+      <div class="title">Piotroski F-Score Calculator</div>
+      <div class="muted small">Robust autofill. Explicit coverage. Clear “manual input required” flags.</div>
+    </div>
+    <div class="row">
+      <button id="downloadHtml" class="btn small">Download this tool (.html)</button>
+      <label class="row small muted" style="gap:8px;">
+        <span>Light</span>
+        <input id="themeToggle" type="checkbox" />
+        <span class="pill">Theme</span>
+      </label>
+    </div>
+  </header>
+
+  <div id="alerts" class="alerts"></div>
+<div class="alerts"><div id="diagnostics" class="card small" style="display:none;"><strong>Diagnostics</strong><div id="diagBody" class="small mono" style="white-space:pre-wrap;margin-top:6px;"></div><div class="row" style="margin-top:8px;gap:8px;"><button class="btn small" id="btnTestFinnhub">Test Finnhub Key</button><button class="btn small" id="btnTestFmp">Test FMP Key</button></div></div></div>
+
+  <div class="container grid grid-cols-2">
+    <!-- Left: Inputs -->
+    <section class="card">
+      <div class="row">
+        <label for="ticker">Ticker</label>
+        <span class="help">what is this?
+          <span class="popover">Enter a 1–5 letter ticker symbol (e.g., AAPL, MSFT, GOOG). Only uppercase A–Z allowed.</span>
+        </span>
+      </div>
+      <input id="ticker" class="input mono" maxlength="5" placeholder="e.g., AAPL" pattern="[A-Z]{1,5}" />
+
+      <div style="height:8px"></div>
+      <div class="row">
+        <span class="tag">Data Sources</span>
+      </div>
+
+      <div class="grid" style="grid-template-columns: 1fr 1fr; gap:12px;">
+        <div class="card" style="padding:12px;">
+          <div class="row" style="justify-content:space-between;">
+            <strong>Finnhub</strong>
+            <a class="small" href="https://finnhub.io" target="_blank" rel="noopener">Get key</a>
+          </div>
+          <label class="small muted" for="finnhubKey">API Key</label>
+          <input id="finnhubKey" class="input mono" placeholder="FINNHUB_API_KEY" />
+          <div style="height:8px"></div>
+          <button class="btn" id="btnFinnhub">Fetch via Finnhub</button>
+          <p class="small muted">Primary: financials-reported; Fallbacks: standardized ic/bs/cf; metric for shares.</p>
+        </div>
+
+        <div class="card" style="padding:12px;">
+          <div class="row" style="justify-content:space-between;">
+            <strong>FMP</strong>
+            <a class="small" href="https://site.financialmodelingprep.com/developer" target="_blank" rel="noopener">Get key</a>
+          </div>
+          <label class="small muted" for="fmpKey">API Key</label>
+          <input id="fmpKey" class="input mono" placeholder="FMP_API_KEY" />
+          <div style="height:8px"></div>
+          <button class="btn" id="btnFmp">Fetch via FMP</button>
+          <p class="small muted">Income, Balance Sheet, Cash Flow (2 years).</p>
+        </div>
+      </div>
+
+      <div style="height:12px"></div>
+      <button class="btn" id="btnCompute">Compute F-Score</button>
+      <span class="small muted">You can also edit values below and recompute.</span>
+
+      <div style="height:16px"></div>
+      <details class="card">
+        <summary><strong>Raw inputs</strong> <span class="small muted">(auto-filled or manual)</span></summary>
+        <div class="grid" style="grid-template-columns: 1fr 1fr; gap:12px; margin-top:10px;">
+          <!-- Current year -->
+          <div>
+            <h4>Current Year</h4>
+            <label>Revenue</label>
+            <input id="rev0" class="input mono" placeholder="number" />
+            <label>Gross Profit</label>
+            <input id="gp0" class="input mono" placeholder="number" />
+            <label>Total Assets</label>
+            <input id="assets0" class="input mono" placeholder="number" />
+            <label>Net Income</label>
+            <input id="ni0" class="input mono" placeholder="number" />
+            <label>Operating Cash Flow (CFO)</label>
+            <input id="cfo0" class="input mono" placeholder="number" />
+            <label>Long-term Debt</label>
+            <input id="ltd0" class="input mono" placeholder="number" />
+            <label>Current Assets</label>
+            <input id="ca0" class="input mono" placeholder="number" />
+            <label>Current Liabilities</label>
+            <input id="cl0" class="input mono" placeholder="number" />
+            <label>Shares Outstanding (weighted avg)</label>
+            <input id="sh0" class="input mono" placeholder="number" />
+          </div>
+          <!-- Prior year -->
+          <div>
+            <h4>Prior Year</h4>
+            <label>Revenue</label>
+            <input id="rev1" class="input mono" placeholder="number" />
+            <label>Gross Profit</label>
+            <input id="gp1" class="input mono" placeholder="number" />
+            <label>Total Assets</label>
+            <input id="assets1" class="input mono" placeholder="number" />
+            <label>Net Income</label>
+            <input id="ni1" class="input mono" placeholder="number" />
+            <label>Operating Cash Flow (CFO)</label>
+            <input id="cfo1" class="input mono" placeholder="number" />
+            <label>Long-term Debt</label>
+            <input id="ltd1" class="input mono" placeholder="number" />
+            <label>Current Assets</label>
+            <input id="ca1" class="input mono" placeholder="number" />
+            <label>Current Liabilities</label>
+            <input id="cl1" class="input mono" placeholder="number" />
+            <label>Shares Outstanding (weighted avg)</label>
+            <input id="sh1" class="input mono" placeholder="number" />
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- Right: Results + Status -->
+    <section class="card">
+      <div class="row" style="justify-content:space-between;">
+        <strong>Results</strong>
+        <div class="small muted">Auto-computes 9 criteria</div>
+      </div>
+
+      <div id="scoreBlock" class="kpi" style="margin-top:8px;">
+        <div>Total F-Score</div>
+        <div class="score right" id="totalScore">— / 9</div>
+      </div>
+
+      <div style="height:8px"></div>
+      <div id="criteriaList" class="grid"></div>
+
+      <div style="height:8px"></div>
+      <details>
+        <summary class="small"><strong>How each criterion is calculated</strong></summary>
+        <ul class="list small">
+          <li>ROA > 0 (Net Income / Total Assets)</li>
+          <li>CFO > 0 (Operating Cash Flow)</li>
+          <li>ΔROA > 0 (current vs prior)</li>
+          <li>Accruals: CFO > Net Income</li>
+          <li>ΔLeverage < 0 (LT Debt / Assets decreased)</li>
+          <li>ΔCurrent Ratio > 0</li>
+          <li>No new shares issued (Shares outstanding ≤ prior)</li>
+          <li>ΔGross Margin > 0</li>
+          <li>ΔAsset Turnover > 0 (Revenue / Assets)</li>
+        </ul>
+      </details>
+
+      <div style="height:16px"></div>
+      <div class="row" style="justify-content:space-between;">
+        <strong>Data Fetch Status</strong>
+        <span class="small muted">Shows which API filled each field</span>
+      </div>
+      <div class="status-grid small muted" style="margin-top:6px; font-weight:600;">
+        <div>Field</div><div>Source</div><div>Value</div>
+      </div>
+      <div id="statusList" class="status-grid small" style="margin-top:2px;"></div>
+
+      <div class="footer small">ROIC computed from operating capital only. Cash re-used from Net-Debt section if NOA cash is left blank. If prior-year fields are provided and 'Use average' is checked, average invested capital is used.
+        © 2025 Kevin Shokrollahi ALL RIGHT RESERVED
+      </div>
+    </section>
+  </div>
+
+<script>
+  // Theme toggle
+  const toggle = document.getElementById('themeToggle');
+  const body = document.body;
+  const applyTheme = (light) => { if (light) body.classList.add('light'); else body.classList.remove('light'); };
+  toggle.addEventListener('change', (e) => applyTheme(e.target.checked));
+
+  // Top alerts area + file:// / content:// warning
+  const alertsEl = document.getElementById('alerts');
+  function showAlert(msg, kind='warn') {
+    const div = document.createElement('div');
+    div.className = 'alert ' + (kind === 'bad' ? 'bad' : 'warn');
+    div.textContent = msg;
+    alertsEl.appendChild(div);
+  }
+  const hrefLower = location.href.toLowerCase();
+if (location.protocol === 'file:' || hrefLower.starts_with ? hrefLower.starts_with('content:') : hrefLower.indexOf('content://')===0) {
+    showAlert('APIs may block file:// requests. Serve over http(s) (e.g., python -m http.server).', 'warn');
+  }
+
+  // Download current HTML
+  document.getElementById('downloadHtml').addEventListener('click', () => {
+    const blob = new Blob([document.documentElement.outerHTML], {type:'text/html'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'piotroski-fscore-calculator-apis.html';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  });
+
+
+  const diagBox = document.getElementById('diagnostics');
+  const diagBody = document.getElementById('diagBody');
+  function logDiag(line) {
+    diagBox.style.display = 'block';
+    const ts = new Date().toISOString().slice(11,19);
+    diagBody.textContent += `[${ts}] ${line}\n`;
+  }
+
+  // Helpers
+  const g = (id) => document.getElementById(id);
+  const parseNum = (v) => {
+    if (v === null || v === undefined) return NaN;
+    if (typeof v === 'number') return v;
+    const s = (v+'').replace(/,/g,'');
+    const n = parseFloat(s);
+    return Number.isFinite(n) ? n : NaN;
+  };
+  const num = (id) => parseNum(g(id).value);
+  const setVal = (id, v) => { g(id).value = (v ?? '') + ''; };
+  const isEmpty = (id) => (g(id).value ?? '').toString().trim() === '';
+
+  // Field metadata
+  const FIELDS = [
+    ['rev0','Revenue (Current)'],['gp0','Gross Profit (Current)'],['assets0','Total Assets (Current)'],
+    ['ni0','Net Income (Current)'],['cfo0','CFO (Current)'],['ltd0','LT Debt (Current)'],
+    ['ca0','Current Assets (Current)'],['cl0','Current Liabilities (Current)'],['sh0','Shares (Current)'],
+    ['rev1','Revenue (Prior)'],['gp1','Gross Profit (Prior)'],['assets1','Total Assets (Prior)'],
+    ['ni1','Net Income (Prior)'],['cfo1','CFO (Prior)'],['ltd1','LT Debt (Prior)'],
+    ['ca1','Current Assets (Prior)'],['cl1','Current Liabilities (Prior)'],['sh1','Shares (Prior)'],
+  ];
+  const status = Object.fromEntries(FIELDS.map(([id]) => [id, {source: '', value: NaN}]));
+
+  // Aux store for derived fields (not exposed)
+  const AUX = {
+    cor0: NaN, cor1: NaN, // cost of revenue
+    tdebt0: NaN, tdebt1: NaN, // total debt alternative
+  };
+
+  let lastAttempt = ''; // 'FMP' or 'Finnhub'
+
+  function mark(id, source, value, opts={}) {
+    // Do not overwrite user-entered values unless the field is empty
+    if (!isEmpty(id) && !opts.force) return;
+    const n = parseNum(value);
+    if (!Number.isNaN(n)) { setVal(id, n); status[id] = {source, value:n}; }
+  }
+
+  function ensureComputedFallbacks() {
+    // Gross Profit = Revenue - CostOfRevenue if GP missing but both available
+    const tryGP = (gpId, revId, cor, yearIdx) => {
+      const gp = num(gpId);
+      const rev = num(revId);
+      if (!Number.isFinite(gp) && Number.isFinite(rev) && Number.isFinite(cor)) {
+        const val = rev - cor;
+        setVal(gpId, val);
+        status[gpId] = {source:'Computed', value: val};
+      }
+    };
+    tryGP('gp0','rev0',AUX.cor0,0);
+    tryGP('gp1','rev1',AUX.cor1,1);
+
+    // LT Debt: if missing but totalDebt exists, use it and flag as Computed
+    const tryLTD = (ltdId, assetsId, tdebt) => {
+      const ltd = num(ltdId);
+      if (!Number.isFinite(ltd) && Number.isFinite(tdebt)) {
+        setVal(ltdId, tdebt);
+        status[ltdId] = {source:'Computed (from totalDebt)', value:tdebt};
+      }
+    };
+    tryLTD('ltd0','assets0',AUX.tdebt0);
+    tryLTD('ltd1','assets1',AUX.tdebt1);
+  }
+
+  function finalizeStatusAfterFetch() {
+    if (!lastAttempt) return;
+    // For any field not filled by this fetch, mark as manual input required
+    for (const [id] of FIELDS) {
+      const v = g(id).value;
+      const has = v !== '' && Number.isFinite(parseNum(v));
+      if (!has) { status[id] = {source:'manual input required', value: '—'}; }
+    }
+    renderStatus();
+  }
+
+  function renderStatus() {
+    const el = g('statusList');
+    el.innerHTML = '';
+    for (const [id, label] of FIELDS) {
+      const st = status[id];
+      const val = Number.isFinite(parseNum(st.value)) ? st.value : '—';
+      let pillClass = 'pill warn';
+      if (st.source === 'FMP' || st.source?.startsWith('Finnhub') || st.source === 'Computed' || st.source?.startsWith('Computed')) pillClass = 'pill ok';
+      if (st.source === 'manual input required' || st.source === 'manual input') pillClass = 'pill bad';
+      const row = document.createElement('div');
+      row.className = 'status-grid';
+      row.innerHTML = \`
+        <div>\${label}</div>
+        <div><span class="\${pillClass}">\${st.source || '—'}</span></div>
+        <div class="mono">\${Number.isFinite(parseNum(val)) ? new Intl.NumberFormat('en-US', {maximumFractionDigits:2}).format(val) : '—'}</div>
+      \`;
+      el.appendChild(row);
+    }
+  }
+
+  function renderCriteria(results) {
+    const list = g('criteriaList');
+    list.innerHTML = '';
+    let score = 0;
+    const rows = [
+      ['ROA > 0', results.roaPos, \`ROA \${fmt(results.roa)} (NI/Assets)\`],
+      ['CFO > 0', results.cfoPos, \`CFO \${fmt(results.cfo0)}\`],
+      ['ΔROA > 0', results.deltaRoa, \`ΔROA \${fmt(results.roa - results.roa1)}\`],
+      ['Accruals (CFO > NI)', results.accruals, \`CFO \${fmt(results.cfo0)} vs NI \${fmt(results.ni0)}\`],
+      ['Leverage down', results.leverageDown, \`LT Debt/Assets \${fmt(results.lvr1)} → \${fmt(results.lvr0)} (prior → current)\`],
+      ['Current ratio up', results.crUp, \`CR \${fmt(results.cr1)} → \${fmt(results.cr0)} (prior → current)\`],
+      ['No new shares', results.noNewShares, \`Shares \${fmt(results.sh1)} → \${fmt(results.sh0)} (prior → current)\`],
+      ['Gross margin up', results.gmUp, \`GM \${fmt(results.gm1)} → \${fmt(results.gm0)} (prior → current)\`],
+      ['Asset turnover up', results.atUp, \`AT \${fmt(results.at1)} → \${fmt(results.at0)} (prior → current)\`],
+    ];
+    for (const [name, ok, note] of rows) {
+      let klass = 'kpi bad';
+      let point = '0';
+      if (ok === true) { klass = 'kpi good'; point = '1'; score += 1; }
+      if (ok === null) { klass = 'kpi na'; point = '—'; }
+      const div = document.createElement('div');
+      div.className = klass;
+      div.innerHTML = \`<div>\${name}</div><div class="right">\${point}</div><div class="small muted" style="grid-column:1 / -1">\${note}</div>\`;
+      list.appendChild(div);
+    }
+    g('totalScore').textContent = score + ' / 9';
+  }
+
+  function fmt(x) {
+    if (x === undefined || x === null || isNaN(x)) return '—';
+    if (Math.abs(x) >= 1000) return new Intl.NumberFormat('en-US', {maximumFractionDigits:2}).format(x);
+    return (Math.abs(x) >= 1 ? x.toFixed(2) : x.toExponential(2));
+  }
+
+  function computeFromInputs() {
+    // If user edits any field, mark as manual input for status
+    for (const [id] of FIELDS) {
+      const v = g(id).value;
+      if (v !== '' && Number.isFinite(parseNum(v)) && (!status[id].source || status[id].source === 'manual input required')) {
+        status[id] = {source:'manual input', value: parseNum(v)};
+      }
+    }
+
+    const rev0 = num('rev0'), rev1 = num('rev1');
+    const gp0 = num('gp0'), gp1 = num('gp1');
+    const assets0 = num('assets0'), assets1 = num('assets1');
+    const ni0 = num('ni0'), ni1 = num('ni1');
+    const cfo0 = num('cfo0'), cfo1 = num('cfo1');
+    const ltd0 = num('ltd0'), ltd1 = num('ltd1');
+    const ca0 = num('ca0'), ca1 = num('ca1');
+    const cl0 = num('cl0'), cl1 = num('cl1');
+    const sh0 = num('sh0'), sh1 = num('sh1');
+
+    const have = (x) => Number.isFinite(x);
+
+    const roa = have(assets0) ? ni0 / assets0 : NaN;
+    const roa1 = have(assets1) ? ni1 / assets1 : NaN;
+    const gm0 = have(rev0) && have(gp0) ? gp0 / rev0 : NaN;
+    const gm1 = have(rev1) && have(gp1) ? gp1 / rev1 : NaN;
+    const at0 = have(assets0) && have(rev0) ? rev0 / assets0 : NaN;
+    const at1 = have(assets1) && have(rev1) ? rev1 / assets1 : NaN;
+    const lvr0 = have(assets0) ? (have(ltd0) ? ltd0 : 0) / assets0 : NaN;
+    const lvr1 = have(assets1) ? (have(ltd1) ? ltd1 : 0) / assets1 : NaN;
+    const cr0 = have(cl0) && have(ca0) ? ca0 / cl0 : NaN;
+    const cr1 = have(cl1) && have(ca1) ? ca1 / cl1 : NaN;
+
+    const results = {
+      roa, roa1, gm0, gm1, at0, at1, lvr0, lvr1, cr0, cr1,
+      cfo0, ni0, sh0, sh1,
+      roaPos: have(roa) ? roa > 0 : null,
+      cfoPos: have(cfo0) ? cfo0 > 0 : null,
+      deltaRoa: (have(roa) && have(roa1)) ? (roa - roa1) > 0 : null,
+      accruals: (have(cfo0) && have(ni0)) ? cfo0 > ni0 : null,
+      leverageDown: (have(lvr0) && have(lvr1)) ? (lvr0 - lvr1) < 0 : null,
+      crUp: (have(cr0) && have(cr1)) ? (cr0 - cr1) > 0 : null,
+      noNewShares: (have(sh0) && have(sh1)) ? (sh0 <= sh1) : null,
+      gmUp: (have(gm0) && have(gm1)) ? (gm0 - gm1) > 0 : null,
+      atUp: (have(at0) && have(at1)) ? (at0 - at1) > 0 : null,
+    };
+    renderCriteria(results);
+    renderStatus();
+  }
+
+  g('btnCompute').addEventListener('click', computeFromInputs);
+
+  function httpErrLabel(res, name) {
+    if (!res) return name + ' failed: Network/CORS error.';
+    const hints = [];
+    if (location.protocol === 'file:') hints.push('CORS: open via http(s) or run a local server.');
+    if (res.status === 401 || res.status === 403) hints.push('Invalid or unauthorized API key.');
+    if (res.status === 404) hints.push('Symbol not found.');
+    if (res.status === 429) hints.push('Rate limit reached. Try later.');
+    return \`\${name} failed [HTTP \${res.status} \${res.statusText}]. \${hints.join(' ')}\`.trim();
+  }
+
+  async function safeFetch(url, name) {
+    logDiag(`GET ${name}: ${url}`);
+    try {
+      const r = await fetch(url);
+      if (!r.ok) {
+        logDiag(`${name} -> HTTP ${r.status} ${r.statusText}`);
+        showAlert(httpErrLabel(r, name), r.status >= 400 ? 'bad' : 'warn');
+        return { ok:false, res:r };
+      }
+      const j = await r.json().catch(()=>null);
+      logDiag(`${name} -> OK (json:${j? 'yes':'no'})`);
+      return { ok:true, res:r, json: j };
+    } catch (e) {
+      logDiag(`${name} -> Network/CORS error: ${e && e.message ? e.message : e}`);
+      showAlert(httpErrLabel(null, name), 'bad');
+      return { ok:false, res:null };
+    }
+  }
+
+  function resetStatus() {
+    for (const [id] of FIELDS) status[id] = {source:'', value: NaN};
+    renderStatus();
+  }
+
+  // ===== FMP =====
+  g('btnFmp').addEventListener('click', async () => {
+    const key = g('fmpKey').value.trim();
+    let t = g('ticker').value.trim().toUpperCase();
+    g('ticker').value = t;
+    lastAttempt = 'FMP';
+    if (!/^[A-Z]{1,5}$/.test(t)) { showAlert('Ticker must be 1–5 uppercase letters.', 'bad'); return; }
+    if (!key) { showAlert('Enter your FMP API key.', 'bad'); return; }
+
+    resetStatus();
+    AUX.cor0 = AUX.cor1 = AUX.tdebt0 = AUX.tdebt1 = NaN;
+
+    const base = 'https://financialmodelingprep.com/api/v3';
+    const qs = \`?period=annual&limit=2&apikey=\${encodeURIComponent(key)}\`;
+
+    const incQ = await safeFetch(\`\${base}/income-statement/\${encodeURIComponent(t)}\${qs}\`, 'FMP income-statement');
+    const bsQ  = await safeFetch(\`\${base}/balance-sheet-statement/\${encodeURIComponent(t)}\${qs}\`, 'FMP balance-sheet');
+    const cfQ  = await safeFetch(\`\${base}/cash-flow-statement/\${encodeURIComponent(t)}\${qs}\`, 'FMP cash-flow');
+
+    if (!(incQ.ok && bsQ.ok && cfQ.ok)) {
+      finalizeStatusAfterFetch(); computeFromInputs(); return;
+    }
+
+    const inc = incQ.json || [];
+    const bs = bsQ.json || [];
+    const cf = cfQ.json || [];
+
+    const get = (arr, idx, keys) => {
+      const o = arr[idx] || {}; for (const k of keys) if (Number.isFinite(parseNum(o[k]))) return o[k]; return undefined;
+    };
+    const fillYear = (idx, suffix) => {
+      const rev = get(inc, idx, ['revenue','revenueUSD']);
+      const cor = get(inc, idx, ['costOfRevenue']);
+      const gp  = get(inc, idx, ['grossProfit']);
+      const ni  = get(inc, idx, ['netIncome']);
+      const cfo = get(cf,  idx, ['netCashProvidedByOperatingActivities','netCashProvidedByUsedInOperatingActivities']);
+      const ta  = get(bs,  idx, ['totalAssets']);
+      const ltd = get(bs,  idx, ['longTermDebt','longTermBorrowings']);
+      const tdebt = get(bs, idx, ['totalDebt','debt']);
+      const ca  = get(bs,  idx, ['totalCurrentAssets']);
+      const cl  = get(bs,  idx, ['totalCurrentLiabilities']);
+      const sh  = get(inc, idx, ['weightedAverageShsOut','weightedAverageShsOutDil']);
+
+      if (suffix === '0') { AUX.cor0 = parseNum(cor); AUX.tdebt0 = parseNum(tdebt); }
+      else { AUX.cor1 = parseNum(cor); AUX.tdebt1 = parseNum(tdebt); }
+
+      mark('rev'+suffix,'FMP',rev);
+      mark('gp'+suffix,'FMP',gp);
+      mark('assets'+suffix,'FMP',ta);
+      mark('ni'+suffix,'FMP',ni);
+      mark('cfo'+suffix,'FMP',cfo);
+      mark('ltd'+suffix,'FMP',ltd);
+      mark('ca'+suffix,'FMP',ca);
+      mark('cl'+suffix,'FMP',cl);
+      mark('sh'+suffix,'FMP',sh);
+    };
+
+    // Fill current (0) and prior (1) if available
+    fillYear(0,'0');
+    if (inc.length>1 || bs.length>1 || cf.length>1) fillYear(1,'1');
+
+    ensureComputedFallbacks();
+    finalizeStatusAfterFetch();
+    computeFromInputs();
+  });
+
+  // ===== Finnhub =====
+  g('btnFinnhub').addEventListener('click', async () => {
+    const key = g('finnhubKey').value.trim();
+    let t = g('ticker').value.trim().toUpperCase();
+    g('ticker').value = t;
+    lastAttempt = 'Finnhub';
+    if (!/^[A-Z]{1,5}$/.test(t)) { showAlert('Ticker must be 1–5 uppercase letters.', 'bad'); return; }
+    if (!key) { showAlert('Enter your Finnhub API key.', 'bad'); return; }
+
+    resetStatus();
+    AUX.cor0 = AUX.cor1 = AUX.tdebt0 = AUX.tdebt1 = NaN;
+
+    // Primary: financials-reported (2 years if possible)
+    const repQ = await safeFetch(\`https://finnhub.io/api/v1/stock/financials-reported?symbol=\${encodeURIComponent(t)}&freq=annual&token=\${encodeURIComponent(key)}\`, 'Finnhub financials-reported');
+    let filledAny = false;
+
+    function parseReported(rep) {
+      const ic = rep?.report?.ic || [];
+      const bs = rep?.report?.bs || [];
+      const cf = rep?.report?.cf || [];
+      const val = (arr, keys) => {
+        const lower = keys.map(k=>k.toLowerCase());
+        for (const x of arr) {
+          const c = (x.concept||'').toLowerCase(); const l = (x.label||'').toLowerCase();
+          if (lower.includes(c) || lower.some(k => l.includes(k))) {
+            if (typeof x.value === 'number') return x.value;
+          }
+        }
+        return undefined;
+      };
+      const revenue = val(ic, ['Revenues','RevenueFromContractWithCustomerExcludingAssessedTax','SalesRevenueNet','Revenue']);
+      const costOfRevenue = val(ic, ['CostOfRevenue','CostOfGoodsAndServicesSold']);
+      const grossProfit = val(ic, ['GrossProfit','GrossProfitLoss']);
+      const netIncome = val(ic, ['NetIncomeLoss','ProfitLoss']);
+      const totalAssets = val(bs, ['Assets','AssetsCurrentAndNoncurrent']);
+      const currentAssets = val(bs, ['AssetsCurrent']);
+      const currentLiabilities = val(bs, ['LiabilitiesCurrent']);
+      const longTermDebt = val(bs, ['LongTermDebtNoncurrent','LongTermDebtAndCapitalLeaseObligations','LongTermDebt']);
+      const totalDebt = val(bs, ['DebtSecurities','Debt','LongTermDebtAndCapitalLeaseObligations','LongTermDebt']);
+      const cfo = val(cf, ['NetCashProvidedByUsedInOperatingActivities','NetCashProvidedByUsedInOperatingActivitiesContinuingOperations']);
+      const shares = val(ic, ['WeightedAverageNumberOfDilutedSharesOutstanding','WeightedAverageNumberOfSharesOutstandingBasic','WeightedAverageNumberOfSharesOutstanding']);
+      return { revenue, costOfRevenue, grossProfit, netIncome, totalAssets, currentAssets, currentLiabilities, longTermDebt, totalDebt, cfo, shares };
+    }
+
+    let reps = [];
+    if (repQ.ok) {
+      reps = (repQ.json?.data || []).slice().sort((a,b)=> (b.fiscalYear||0) - (a.fiscalYear||0));
+      if (reps.length >= 1) {
+        const cur = parseReported(reps[0]);
+        mark('rev0','Finnhub',cur.revenue);
+        mark('gp0','Finnhub',cur.grossProfit);
+        mark('assets0','Finnhub',cur.totalAssets);
+        mark('ni0','Finnhub',cur.netIncome);
+        mark('cfo0','Finnhub',cur.cfo);
+        mark('ltd0','Finnhub',cur.longTermDebt);
+        mark('ca0','Finnhub',cur.currentAssets);
+        mark('cl0','Finnhub',cur.currentLiabilities);
+        mark('sh0','Finnhub',cur.shares);
+        AUX.cor0 = parseNum(cur.costOfRevenue);
+        AUX.tdebt0 = parseNum(cur.totalDebt);
+        filledAny = true;
+      }
+      if (reps.length >= 2) {
+        const prev = parseReported(reps[1]);
+        mark('rev1','Finnhub',prev.revenue);
+        mark('gp1','Finnhub',prev.grossProfit);
+        mark('assets1','Finnhub',prev.totalAssets);
+        mark('ni1','Finnhub',prev.netIncome);
+        mark('cfo1','Finnhub',prev.cfo);
+        mark('ltd1','Finnhub',prev.longTermDebt);
+        mark('ca1','Finnhub',prev.currentAssets);
+        mark('cl1','Finnhub',prev.currentLiabilities);
+        mark('sh1','Finnhub',prev.shares);
+        AUX.cor1 = parseNum(prev.costOfRevenue);
+        AUX.tdebt1 = parseNum(prev.totalDebt);
+        filledAny = true;
+      }
+    }
+
+    // Fallback A: standardized IC/BS/CF
+    async function fillFromStandardized(statement, mapFn, name) {
+      const q = await safeFetch(\`https://finnhub.io/api/v1/stock/financials?symbol=\${encodeURIComponent(t)}&statement=\${statement}&freq=annual&token=\${encodeURIComponent(key)}\`, 'Finnhub '+name);
+      if (!q.ok) return;
+      const data = q.json?.data || [];
+      // Sort newest first if year exists
+      data.sort((a,b)=> (b.year||0) - (a.year||0));
+      const cur = data[0] || null;
+      const prev = data[1] || null;
+      mapFn(cur, '0');
+      mapFn(prev, '1');
+    }
+
+    function mapIC(o, sfx) {
+      if (!o) return;
+      mark('rev'+sfx,'Finnhub (std)', o.revenue);
+      if (!Number.isFinite(parseNum(AUX['cor'+sfx]))) AUX['cor'+sfx] = parseNum(o.costOfRevenue);
+      mark('gp'+sfx,'Finnhub (std)', o.grossProfit);
+      mark('ni'+sfx,'Finnhub (std)', o.netIncome);
+    }
+    function mapBS(o, sfx) {
+      if (!o) return;
+      mark('assets'+sfx,'Finnhub (std)', o.assets);
+      mark('ltd'+sfx,'Finnhub (std)', o.longTermDebt);
+      if (!Number.isFinite(parseNum(AUX['tdebt'+sfx]))) AUX['tdebt'+sfx] = parseNum(o.totalDebt);
+      mark('ca'+sfx,'Finnhub (std)', o.currentAssets);
+      mark('cl'+sfx,'Finnhub (std)', o.currentLiabilities);
+    }
+    function mapCF(o, sfx) {
+      if (!o) return;
+      mark('cfo'+sfx,'Finnhub (std)', o.cashFlowFromOperations);
+    }
+
+    // Only call fallbacks if fields are still empty
+    const needIC0 = isEmpty('rev0') || isEmpty('gp0') || isEmpty('ni0');
+    const needIC1 = isEmpty('rev1') || isEmpty('gp1') || isEmpty('ni1');
+    const needBS0 = isEmpty('assets0') || isEmpty('ltd0') || isEmpty('ca0') || isEmpty('cl0');
+    const needBS1 = isEmpty('assets1') || isEmpty('ltd1') || isEmpty('ca1') || isEmpty('cl1');
+    const needCF0 = isEmpty('cfo0');
+    const needCF1 = isEmpty('cfo1');
+
+    if (needIC0 || needIC1) await fillFromStandardized('ic', mapIC, 'financials (ic)');
+    if (needBS0 || needBS1) await fillFromStandardized('bs', mapBS, 'financials (bs)');
+    if (needCF0 || needCF1) await fillFromStandardized('cf', mapCF, 'financials (cf)');
+
+    // Fallback B: shares via /metric
+    const needShares = isEmpty('sh0');
+    if (needShares) {
+      const m = await safeFetch(\`https://finnhub.io/api/v1/stock/metric?symbol=\${encodeURIComponent(t)}&metric=all&token=\${encodeURIComponent(key)}\`, 'Finnhub metric (shares)');
+      if (m.ok) {
+        const so = m.json?.metric?.shareOutstanding;
+        if (Number.isFinite(parseNum(so))) mark('sh0','Finnhub (metric: point-in-time)',so);
+      }
+    }
+
+    ensureComputedFallbacks();
+    finalizeStatusAfterFetch();
+    computeFromInputs();
+  });
+
+  // Key quick tests
+  document.getElementById('btnTestFinnhub').addEventListener('click', async () => {
+    const key = g('finnhubKey').value.trim();
+    if (!key) { showAlert('Enter your Finnhub API key.', 'bad'); return; }
+    const r = await safeFetch(`https://finnhub.io/api/v1/quote?symbol=AAPL&token=${encodeURIComponent(key)}`, 'Finnhub quote (test)');
+    if (r.ok && r.json && typeof r.json.c === 'number') showAlert('Finnhub key looks valid. Quote OK.', 'warn'); else showAlert('Finnhub key test failed. See diagnostics.', 'bad');
+  });
+  document.getElementById('btnTestFmp').addEventListener('click', async () => {
+    const key = g('fmpKey').value.trim();
+    if (!key) { showAlert('Enter your FMP API key.', 'bad'); return; }
+    const r = await safeFetch(`https://financialmodelingprep.com/api/v3/profile/AAPL?apikey=${encodeURIComponent(key)}`, 'FMP profile (test)');
+    if (r.ok && Array.isArray(r.json) && r.json.length>0) showAlert('FMP key looks valid. Profile OK.', 'warn'); else showAlert('FMP key test failed. See diagnostics.', 'bad');
+  });
+
+</script>
+</body>
+</html>
